@@ -3,6 +3,7 @@ import {
   findFacilitatorBySchemeAndNetwork,
   findByNetworkAndScheme,
   findSchemesByNetwork,
+  networkMatchesPattern,
   deepEqual,
   safeBase64Encode,
   safeBase64Decode,
@@ -590,6 +591,15 @@ describe("Utils", () => {
       expect(parseMoneyString("$1.50")).toBe("1.50");
       expect(parseMoneyString("1.00")).toBe("1.00");
       expect(parseMoneyString("0.00")).toBe("0.00");
+    });
+  });
+
+  describe("networkMatchesPattern", () => {
+    it("handles consecutive and trailing wildcards deterministically", () => {
+      expect(networkMatchesPattern("eip155:**" as Network, "eip155:8453" as Network)).toBe(true);
+      expect(networkMatchesPattern("eip155:*:usdc" as Network, "eip155:8453" as Network)).toBe(
+        false,
+      );
     });
   });
 });

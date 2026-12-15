@@ -113,15 +113,43 @@ export interface SchemeData<T> {
   pattern: Network;
 }
 
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder("utf-8");
 
-const networkPatternToRegExp = (pattern: Network): RegExp => {
-  const source = escapeRegExp(pattern).replace(/\\\*/g, ".*");
-  return new RegExp(`^${source}$`);
-};
-
+/**
+ * Matches a concrete network string against a pattern supporting `*` wildcards in O(n*m) worst-case
+ * linear space without backtracking ReDoS or per-call RegExp compilation.
+ *
+ * @param pattern - Network pattern that may contain `*` wildcard segments
+ * @param network - Concrete network identifier to test against the pattern
+ * @returns True if the concrete network identifier matches the pattern
+ */
 export const networkMatchesPattern = (pattern: Network, network: Network): boolean => {
-  return networkPatternToRegExp(pattern).test(network);
+  let pIdx = 0;
+  let nIdx = 0;
+  let starIdx = -1;
+  let matchIdx = 0;
+
+  while (nIdx < network.length) {
+    if (pIdx < pattern.length && pattern[pIdx] === network[nIdx]) {
+      pIdx++;
+      nIdx++;
+    } else if (pIdx < pattern.length && pattern[pIdx] === "*") {
+      starIdx = pIdx++;
+      matchIdx = nIdx;
+    } else if (starIdx !== -1) {
+      pIdx = starIdx + 1;
+      nIdx = ++matchIdx;
+    } else {
+      return false;
+    }
+  }
+
+  while (pIdx < pattern.length && pattern[pIdx] === "*") {
+    pIdx++;
+  }
+
+  return pIdx === pattern.length;
 };
 
 export const findSchemesByNetwork = <T>(
@@ -207,8 +235,12 @@ export const Base64EncodedRegex = /^[A-Za-z0-9+/]*={0,2}$/;
  */
 export function safeBase64Encode(data: string): string {
   if (typeof globalThis !== "undefined" && typeof globalThis.btoa === "function") {
-    const bytes = new TextEncoder().encode(data);
-    const binaryString = Array.from(bytes, byte => String.fromCharCode(byte)).join("");
+    const bytes = utf8Encoder.encode(data);
+    let binaryString = "";
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binaryString += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
     return globalThis.btoa(binaryString);
   }
   return Buffer.from(data, "utf8").toString("base64");
@@ -227,8 +259,7 @@ export function safeBase64Decode(data: string): string {
     for (let i = 0; i < binaryString.length; i++) {
       bytes[i] = binaryString.charCodeAt(i);
     }
-    const decoder = new TextDecoder("utf-8");
-    return decoder.decode(bytes);
+    return utf8Decoder.decode(bytes);
   }
   return Buffer.from(data, "base64").toString("utf-8");
 }
